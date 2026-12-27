@@ -26,6 +26,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -78,11 +79,28 @@ class ClaudeProxyController {
     }
 
     @PostMapping("/v1/messages")
-    void forward(@RequestBody byte[] body, HttpServletRequest request, HttpServletResponse response)
+    void messages(@RequestBody byte[] body, HttpServletRequest request, HttpServletResponse response)
+            throws IOException, InterruptedException {
+        forward(changeBody(body), request, response);
+    }
+
+    @PostMapping("/v1/messages/count_tokens")
+    void countTokens(@RequestBody byte[] body, HttpServletRequest request, HttpServletResponse response)
+            throws IOException, InterruptedException {
+        forward(body, request, response);
+    }
+
+    @GetMapping({"/v1/models", "/v1/models/{id}"})
+    void models(HttpServletRequest request, HttpServletResponse response) throws IOException, InterruptedException {
+        forward(null, request, response);
+    }
+
+    /** @param body null for a request without one */
+    private void forward(byte[] body, HttpServletRequest request, HttpServletResponse response)
             throws IOException, InterruptedException {
         HttpResponse<InputStream> upstream;
         try {
-            upstream = send(changeBody(body), request);
+            upstream = send(body, request);
         } catch (LoginRequiredException e) {
             log.warn("The proxy needs a new OAuth login: {}", e.getMessage());
             writeError(response, HttpServletResponse.SC_UNAUTHORIZED, LOGIN_NEEDED);
@@ -146,10 +164,11 @@ class ClaudeProxyController {
 
     private HttpRequest upstreamRequest(byte[] body, HttpServletRequest request, String accessToken) {
         String query = request.getQueryString();
-        URI uri = URI.create(upstreamUrl + request.getServletPath() + (query == null ? "" : "?" + query));
+        URI uri = URI.create(upstreamUrl + request.getRequestURI() + (query == null ? "" : "?" + query));
         HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
                 .timeout(Duration.ofMinutes(10))
-                .POST(HttpRequest.BodyPublishers.ofByteArray(body));
+                .method(request.getMethod(), body == null
+                        ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofByteArray(body));
         for (String name : Collections.list(request.getHeaderNames())) {
             String lower = name.toLowerCase();
             if (accessToken != null && CREDENTIAL_HEADERS.contains(lower)) {
@@ -182,8 +201,9 @@ class ClaudeProxyController {
     private static void addSystem(ObjectNode body) {
         boolean callerCaches = body.findValue("cache_control") != null;
         ArrayNode system = systemBlocks(body);
-        if (!callerCaches && !system.isEmpty()) {
-            addCacheMark((ObjectNode) system.get(system.size() - 1));
+        // A last block that is not an object is invalid, so upstream gets it unchanged and reports the error.
+        if (!callerCaches && system.path(system.size() - 1) instanceof ObjectNode lastBlock) {
+            addCacheMark(lastBlock);
             addCacheMark(body);
         }
     }

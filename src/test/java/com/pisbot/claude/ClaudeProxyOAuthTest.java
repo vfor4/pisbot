@@ -100,7 +100,7 @@ class ClaudeProxyOAuthTest {
         request.addHeader("Authorization", "Bearer caller");
         request.addHeader("x-api-key", "caller-key");
         MockHttpServletResponse response = new MockHttpServletResponse();
-        controller("http://127.0.0.1:" + upstream.getAddress().getPort()).forward("{}".getBytes(), request, response);
+        controller("http://127.0.0.1:" + upstream.getAddress().getPort()).messages("{}".getBytes(), request, response);
         return response;
     }
 

@@ -116,6 +116,41 @@ class ClaudeProxyControllerTest {
         assertThat(forwardedBody("[1, 2]")).isEqualTo("[1, 2]");
     }
 
+    @Test
+    void passesInvalidSystemBlocksToUpstreamUnchanged() throws Exception {
+        assertThat(forwardedBody("{\"system\":[\"mine\"]}")).isEqualTo("{\"system\":[\"mine\"]}");
+    }
+
+    @Test
+    void forwardsTokenCountsWithTheBodyUnchanged() throws Exception {
+        String body = "{ \"system\": \"mine\" }";
+        assertThat(seenByUpstream("POST", "/v1/messages/count_tokens?beta=true", body))
+                .isEqualTo("POST /v1/messages/count_tokens?beta=true " + body);
+    }
+
+    @Test
+    void forwardsModelRequests() throws Exception {
+        assertThat(seenByUpstream("GET", "/v1/models?limit=5&after_id=a%20b", ""))
+                .isEqualTo("GET /v1/models?limit=5&after_id=a%20b ");
+        assertThat(seenByUpstream("GET", "/v1/models/some%20model", ""))
+                .isEqualTo("GET /v1/models/some%20model ");
+    }
+
+    private String seenByUpstream(String method, String path, String body) throws Exception {
+        String[] seen = new String[1];
+        handler = exchange -> {
+            seen[0] = exchange.getRequestMethod() + " " + exchange.getRequestURI() + " "
+                    + new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, 2);
+            exchange.getResponseBody().write("{}".getBytes());
+            exchange.close();
+        };
+        HttpResponse<InputStream> response = send(method, path, body);
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(new String(response.body().readAllBytes())).isEqualTo("{}");
+        return seen[0];
+    }
+
     private String forwardedBody(String body) throws Exception {
         String[] seen = new String[1];
         handler = exchange -> {
@@ -174,13 +209,17 @@ class ClaudeProxyControllerTest {
     }
 
     private HttpResponse<InputStream> send(String path, String body) throws Exception {
+        return send("POST", path, body);
+    }
+
+    private HttpResponse<InputStream> send(String method, String path, String body) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
                 .timeout(Duration.ofSeconds(15))
                 .header("Content-Type", "application/json")
                 .header("x-api-key", "caller-key")
                 .header("anthropic-version", "2026-10-21")
                 .header("Cookie", "session=private")
-                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .method(method, HttpRequest.BodyPublishers.ofString(body))
                 .build();
         return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofInputStream());
     }
