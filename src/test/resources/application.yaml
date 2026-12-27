@@ -1,0 +1,4 @@
+# Used instead of the main application.yaml, so tests never use the real login, token file or ports.
+claude:
+  upstream-url: http://127.0.0.1:1
+  token: test

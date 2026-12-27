@@ -1,3 +1,18 @@
 spring:
   application:
     name: pisbot
+server:
+  address: 127.0.0.1   # this computer only, because the proxy uses your login
+claude:
+  upstream-url: https://api.anthropic.com   # where the /v1/messages proxy sends requests
+  token: ${CLAUDE_TOKEN:}
+
+#OAuth2 login with automatic token refresh. Turned on when token-uri is set.
+oauth:
+  authorization-uri: https://provider.example/oauth/authorize
+  token-uri: https://provider.example/oauth/token
+  client-id: your-client-id
+  client-secret: ${OAUTH_CLIENT_SECRET:}   # leave out for a public client
+  redirect-uri: http://localhost:54549/callback
+  scope: openid offline_access
+  token-file: ${user.home}/.pisbot/oauth-token.json
